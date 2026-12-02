@@ -1,0 +1,15 @@
+{
+  "default_host": "win",
+  "hosts": {
+    "win": {
+      "host": "192.168.1.100",
+      "port": 22,
+      "user": "your-ssh-user",
+      "os": "windows",
+      "identity_file": "~/.ssh/id_ed25519",
+      "default_remote_dir": "D:\\Monitor",
+      "scp_remote_dir": "D:/Monitor",
+      "description": "Remote Windows workstation over OpenSSH"
+    }
+  }
+}

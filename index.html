@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PC 实时监控看板 · 功耗与累积耗电量</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #182133;
+      --border: rgba(148, 163, 184, 0.14);
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent-cyan: #22d3ee;
+      --accent-blue: #3b82f6;
+      --accent-purple: #a855f7;
+      --accent-green: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, rgba(34, 211, 238, 0.08), transparent 36%),
+                  radial-gradient(circle at top left, rgba(168, 85, 247, 0.08), transparent 32%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 22px 32px;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 1460px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--accent-amber);
+      box-shadow: 0 0 10px var(--accent-amber);
+      flex-shrink: 0;
+    }
+
+    .status-dot.online {
+      background: var(--accent-green);
+      box-shadow: 0 0 12px var(--accent-green);
+      animation: pulse 2s infinite;
+    }
+
+    .status-dot.offline {
+      background: var(--accent-rose);
+      box-shadow: 0 0 10px var(--accent-rose);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.65; transform: scale(0.92); }
+    }
+
+    .title-group h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .title-meta {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+      margin-top: 2px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .control-field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .control-field input {
+      width: 58px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.35);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      text-align: right;
+      outline: none;
+      padding: 1px 2px;
+    }
+
+    .control-field input:focus {
+      border-bottom-color: var(--accent-cyan);
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--accent-cyan);
+      background: rgba(34, 211, 238, 0.12);
+    }
+
+    .btn-danger {
+      border-color: rgba(244, 63, 94, 0.35);
+      color: #fda4af;
+    }
+
+    .btn-danger:hover {
+      border-color: var(--accent-rose);
+      background: rgba(244, 63, 94, 0.16);
+    }
+
+    .error-banner {
+      display: none;
+      background: rgba(244, 63, 94, 0.12);
+      border: 1px solid rgba(244, 63, 94, 0.38);
+      color: #fecdd3;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-family: var(--mono);
+    }
+
+    /* Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 1100px) {
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .pill.cyan { color: var(--accent-cyan); border-color: rgba(34, 211, 238, 0.3); }
+    .pill.green { color: var(--accent-green); border-color: rgba(16, 185, 129, 0.3); }
+    .pill.purple { color: #d8b4fe; border-color: rgba(168, 85, 247, 0.35); }
+    .pill.amber { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); }
+
+    /* Hero Power & Energy */
+    .hero-metrics {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .metric-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .metric-label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .metric-value {
+      font-family: var(--mono);
+      font-size: 28px;
+      font-weight: 700;
+      margin-top: 2px;
+      letter-spacing: -0.5px;
+    }
+
+    .metric-unit {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-left: 4px;
+    }
+
+    .metric-sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .stacked-bar {
+      height: 12px;
+      background: #0d131f;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      border: 1px solid var(--border);
+    }
+
+    .seg-cpu { background: linear-gradient(90deg, #9333ea, #a855f7); transition: width 0.35s ease; }
+    .seg-gpu { background: linear-gradient(90deg, #059669, #10b981); transition: width 0.35s ease; }
+    .seg-base { background: linear-gradient(90deg, #475569, #64748b); transition: width 0.35s ease; }
+
+    .legend-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    .mini-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    @media (max-width: 680px) {
+      .mini-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .mini-stat {
+      background: rgba(11, 15, 23, 0.45);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .mini-stat .k {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .mini-stat .v {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    /* Hardware Cards */
+    .hw-main {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .hw-big {
+      font-family: var(--mono);
+      font-size: 34px;
+      font-weight: 700;
+      line-height: 1.1;
+    }
+
+    .hw-name {
+      font-size: 13px;
+      color: var(--text);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .progress-track {
+      height: 9px;
+      background: #0d131f;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    .fill-cpu { background: linear-gradient(90deg, #7e22ce, #c084fc); }
+    .fill-mem { background: linear-gradient(90deg, #2563eb, #38bdf8); }
+    .fill-gpu { background: linear-gradient(90deg, #059669, #34d399); }
+    .fill-vram { background: linear-gradient(90deg, #d97706, #fbbf24); }
+
+    /* 24-core bar matrix */
+    .cores-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 5px;
+    }
+
+    .core-cell {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 2px 3px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .core-bar-wrap {
+      width: 8px;
+      height: 28px;
+      background: #0b0f17;
+      border-radius: 3px;
+      display: flex;
+      align-items: flex-end;
+      overflow: hidden;
+    }
+
+    .core-bar-fill {
+      width: 100%;
+      background: var(--accent-purple);
+      transition: height 0.3s ease, background-color 0.3s ease;
+    }
+
+    .core-lbl {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--muted);
+    }
+
+    .hw-kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    /* Charts */
+    .chart-wrap {
+      position: relative;
+      height: 220px;
+      width: 100%;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      display: none;
+      background: rgba(11, 15, 23, 0.94);
+      border: 1px solid rgba(34, 211, 238, 0.4);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text);
+      white-space: nowrap;
+      z-index: 10;
+    }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    th {
+      text-align: left;
+      color: var(--muted);
+      font-weight: 600;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 6px 8px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.07);
+      font-family: var(--mono);
+    }
+
+    td.name-col {
+      font-family: var(--sans);
+      font-weight: 500;
+      max-width: 210px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .num { text-align: right; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Status Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div id="statusDot" class="status-dot"></div>
+        <div class="title-group">
+          <h1 id="hostTitle">正在连接远程电脑...</h1>
+          <div id="hostMeta" class="title-meta">目标: win (192.168.1.100) · 等待遥测流</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label class="control-field" title="主板、内存、硬盘、水冷泵与机箱风扇等未被传感器直接计入的基础功耗">
+          基础功耗补偿
+          <input id="basePowerInput" type="number" step="1" min="0" max="500" value="35" />
+          <span>W</span>
+        </label>
+        <label class="control-field" title="用于估算累计电费和日均电费">
+          电价
+          <input id="kwhPriceInput" type="number" step="0.05" min="0" max="20" value="0.60" />
+          <span>¥/度</span>
+        </label>
+        <button id="saveSettingsBtn" class="btn">应用设置</button>
+        <button id="resetEnergyBtn" class="btn btn-danger">重置累积电量</button>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="error-banner"></div>
+
+    <!-- Hero Power & Energy Row -->
+    <section class="grid-2">
+      <!-- Real-time Power Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">⚡ 实时功耗监控 (Real-Time Power)</div>
+          <span id="powerRatioPill" class="pill cyan">CPU + GPU 实测</span>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="metric-box">
+            <div class="metric-label">CPU + GPU 实测功耗</div>
+            <div class="metric-value" style="color: var(--accent-cyan);">
+              <span id="measuredPower">--</span><span class="metric-unit">W</span>
+            </div>
+            <div class="metric-sub" id="measuredBreakdown">CPU -- W + GPU -- W</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">整机估算功耗 (含基础硬件)</div>
+            <div class="metric-value" style="color: var(--accent-amber);">
+              <span id="systemPower">--</span><span class="metric-unit">W</span>
+            </div>
+            <div class="metric-sub" id="systemBreakdown">实测 -- W + 基础 -- W</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="stacked-bar" title="实时功耗构成">
+            <div id="powerSegCpu" class="seg-cpu" style="width: 0%"></div>
+            <div id="powerSegGpu" class="seg-gpu" style="width: 0%"></div>
+            <div id="powerSegBase" class="seg-base" style="width: 0%"></div>
+          </div>
+          <div class="legend-row" style="margin-top: 8px;">
+            <span class="legend-item"><span class="dot" style="background: #a855f7;"></span>CPU Pkg: <strong id="cpuPkgW">-- W</strong> (核心 <span id="cpuPp0W">--</span>W)</span>
+            <span class="legend-item"><span class="dot" style="background: #10b981;"></span>GPU RTX 5080: <strong id="gpuPowerW">-- W</strong> / <span id="gpuLimitW">360</span>W</span>
+            <span class="legend-item"><span class="dot" style="background: #64748b;"></span>基础功耗: <strong id="basePowerW">-- W</strong></span>
+          </div>
+        </div>
+
+        <div class="mini-stats">
+          <div class="mini-stat">
+            <div class="k">实测峰值功率</div>
+            <div class="v" id="peakMeasuredW">-- W</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">整机峰值功率</div>
+            <div class="v" id="peakSystemW">-- W</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">会话平均实测</div>
+            <div class="v" id="avgMeasuredW">-- W</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">会话平均整机</div>
+            <div class="v" id="avgSystemW">-- W</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cumulative Energy Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">🔋 累积耗电量统计 (Cumulative Energy)</div>
+          <span id="sessionDurationPill" class="pill amber">监控时长 00:00:00</span>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="metric-box">
+            <div class="metric-label">本次监控累积 · 整机估算</div>
+            <div class="metric-value" style="color: var(--accent-green);">
+              <span id="sessionSystemKwh">0.0000</span><span class="metric-unit">kWh (度)</span>
+            </div>
+            <div class="metric-sub">
+              <span id="sessionSystemWh">0.00 Wh</span> · 约 <span id="sessionCost">¥0.0000</span>
+            </div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">本次监控累积 · CPU+GPU实测</div>
+            <div class="metric-value" style="color: var(--accent-cyan);">
+              <span id="sessionMeasuredWh">0.00</span><span class="metric-unit">Wh</span>
+            </div>
+            <div class="metric-sub" id="sessionMeasuredKwh">0.00000 kWh · 不含基础功耗</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="stacked-bar" title="累积耗电量构成">
+            <div id="energySegCpu" class="seg-cpu" style="width: 0%"></div>
+            <div id="energySegGpu" class="seg-gpu" style="width: 0%"></div>
+            <div id="energySegBase" class="seg-base" style="width: 0%"></div>
+          </div>
+          <div class="legend-row" style="margin-top: 8px;">
+            <span class="legend-item"><span class="dot" style="background: #a855f7;"></span>CPU 累积: <strong id="energyCpuWh">0.00 Wh</strong></span>
+            <span class="legend-item"><span class="dot" style="background: #10b981;"></span>GPU 累积: <strong id="energyGpuWh">0.00 Wh</strong></span>
+            <span class="legend-item"><span class="dot" style="background: #64748b;"></span>基础累积: <strong id="energyBaseWh">0.00 Wh</strong></span>
+          </div>
+        </div>
+
+        <div class="mini-stats">
+          <div class="mini-stat">
+            <div class="k">开机CPU硬件累计</div>
+            <div class="v" id="bootCpuWh">-- Wh</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">开机CPU度数</div>
+            <div class="v" id="bootCpuKwh">-- kWh</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">按当前功率/24h</div>
+            <div class="v" id="dailyEstKwh">-- 度/天</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">预计每日电费</div>
+            <div class="v" id="dailyEstCost">¥--/天</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CPU / RAM / GPU Cards -->
+    <section class="grid-3">
+      <!-- CPU Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">🖥️ 处理器 (CPU)</div>
+          <span id="cpuFreqPill" class="pill purple">-- MHz</span>
+        </div>
+        <div class="hw-name" id="cpuName">--</div>
+        <div class="hw-main">
+          <div class="hw-big" style="color: #d8b4fe;"><span id="cpuPct">--</span><span class="metric-unit">%</span></div>
+          <div style="text-align: right; font-family: var(--mono); font-size: 12px; color: var(--muted);">
+            <div>温区: <strong id="cpuTemp" style="color: var(--text);">-- °C</strong></div>
+            <div>封装功耗: <strong id="cpuCardW" style="color: var(--text);">-- W</strong></div>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div id="cpuBar" class="progress-fill fill-cpu" style="width: 0%"></div>
+        </div>
+        <div>
+          <div style="font-size: 11px; color: var(--muted); margin-bottom: 6px;">24 核心实时负载</div>
+          <div id="coresGrid" class="cores-grid"></div>
+        </div>
+      </div>
+
+      <!-- RAM Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">💾 内存 (RAM)</div>
+          <span id="memCapPill" class="pill cyan">-- GB</span>
+        </div>
+        <div class="hw-name">系统物理内存</div>
+        <div class="hw-main">
+          <div class="hw-big" style="color: #38bdf8;"><span id="memPct">--</span><span class="metric-unit">%</span></div>
+          <div style="text-align: right; font-family: var(--mono); font-size: 12px; color: var(--muted);">
+            <div>已用: <strong id="memUsedGb" style="color: var(--text);">-- GB</strong></div>
+            <div>可用: <strong id="memFreeGb" style="color: var(--text);">-- GB</strong></div>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div id="memBar" class="progress-fill fill-mem" style="width: 0%"></div>
+        </div>
+        <div class="hw-kv-grid">
+          <div class="mini-stat">
+            <div class="k">已用精确值</div>
+            <div class="v" id="memUsedMb">-- MB</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">总容量精确值</div>
+            <div class="v" id="memTotalMb">-- MB</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">剩余可用</div>
+            <div class="v" id="memFreeMb">-- MB</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">系统开机时间</div>
+            <div class="v" id="uptimeVal">--</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- GPU Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">🎮 显卡 (GPU)</div>
+          <span id="gpuPstatePill" class="pill green">--</span>
+        </div>
+        <div class="hw-name" id="gpuName">--</div>
+        <div class="hw-main">
+          <div class="hw-big" style="color: #34d399;"><span id="gpuUtil">--</span><span class="metric-unit">%</span></div>
+          <div style="text-align: right; font-family: var(--mono); font-size: 12px; color: var(--muted);">
+            <div>温度: <strong id="gpuTemp" style="color: var(--text);">-- °C</strong> · 风扇 <strong id="gpuFan" style="color: var(--text);">--%</strong></div>
+            <div>功耗: <strong id="gpuCardW" style="color: var(--text);">-- W</strong> / <span id="gpuCardLimitW">360</span> W</div>
+          </div>
+        </div>
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-family: var(--mono);">
+            <span>核心占用</span>
+            <span id="gpuCorePctLbl">--%</span>
+          </div>
+          <div class="progress-track">
+            <div id="gpuBar" class="progress-fill fill-gpu" style="width: 0%"></div>
+          </div>
+        </div>
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-family: var(--mono);">
+            <span>显存占用 (VRAM)</span>
+            <span id="vramLbl">-- / -- MiB (--%)</span>
+          </div>
+          <div class="progress-track">
+            <div id="vramBar" class="progress-fill fill-vram" style="width: 0%"></div>
+          </div>
+        </div>
+        <div class="hw-kv-grid">
+          <div class="mini-stat">
+            <div class="k">核心频率</div>
+            <div class="v" id="gpuGfxClk">-- MHz</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">显存频率</div>
+            <div class="v" id="gpuMemClk">-- MHz</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts Section -->
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">📈 实时功耗趋势曲线 (W)</div>
+          <div class="legend-row">
+            <span class="legend-item"><span class="dot" style="background: #f59e0b;"></span>整机</span>
+            <span class="legend-item"><span class="dot" style="background: #22d3ee;"></span>CPU+GPU</span>
+            <span class="legend-item"><span class="dot" style="background: #10b981;"></span>GPU</span>
+            <span class="legend-item"><span class="dot" style="background: #a855f7;"></span>CPU</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="powerChart"></canvas>
+          <div id="powerTooltip" class="chart-tooltip"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">📊 CPU / 内存 / 显卡占用趋势 (%)</div>
+          <div class="legend-row">
+            <span class="legend-item"><span class="dot" style="background: #a855f7;"></span>CPU</span>
+            <span class="legend-item"><span class="dot" style="background: #38bdf8;"></span>内存</span>
+            <span class="legend-item"><span class="dot" style="background: #10b981;"></span>GPU核心</span>
+            <span class="legend-item"><span class="dot" style="background: #fbbf24;"></span>显存</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="utilChart"></canvas>
+          <div id="utilTooltip" class="chart-tooltip"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Process Tables -->
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">⚙️ 高占用进程 (Top CPU / 内存)</div>
+          <span class="pill">Top 8</span>
+        </div>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>进程</th>
+                <th class="num">PID</th>
+                <th class="num">CPU %</th>
+                <th class="num">内存 (MB)</th>
+                <th class="num">累计CPU(s)</th>
+              </tr>
+            </thead>
+            <tbody id="topProcsBody">
+              <tr><td colspan="5" style="color: var(--muted); text-align: center;">等待采集数据...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">🎨 GPU 活动进程 (NVSMI)</div>
+          <span class="pill" id="gpuProcCountPill">0 个</span>
+        </div>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>进程</th>
+                <th class="num">PID</th>
+                <th class="num">显存占用 (MiB)</th>
+              </tr>
+            </thead>
+            <tbody id="gpuProcsBody">
+              <tr><td colspan="3" style="color: var(--muted); text-align: center;">等待采集数据...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const fmt = (v, digits = 1) => (v === null || v === undefined || Number.isNaN(v)) ? '--' : Number(v).toFixed(digits);
+
+    function fmtDuration(totalSec) {
+      const s = Math.max(0, Math.floor(totalSec || 0));
+      const d = Math.floor(s / 86400);
+      const h = Math.floor((s % 86400) / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const sec = s % 60;
+      const hms = [h, m, sec].map((n) => String(n).padStart(2, '0')).join(':');
+      return d > 0 ? `${d}天 ${hms}` : hms;
+    }
+
+    function setWidth(id, pct) {
+      const el = document.getElementById(id);
+      if (el) el.style.width = `${Math.max(0, Math.min(100, pct || 0))}%`;
+    }
+
+    let settingsDirty = false;
+    const baseInput = document.getElementById('basePowerInput');
+    const priceInput = document.getElementById('kwhPriceInput');
+    baseInput.addEventListener('input', () => { settingsDirty = true; });
+    priceInput.addEventListener('input', () => { settingsDirty = true; });
+
+    document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
+      const base_power_w = parseFloat(baseInput.value);
+      const kwh_price = parseFloat(priceInput.value);
+      if (Number.isNaN(base_power_w) || Number.isNaN(kwh_price)) return;
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base_power_w, kwh_price }),
+      });
+      if (res.ok) {
+        settingsDirty = false;
+        pollTelemetry();
+      }
+    });
+
+    document.getElementById('resetEnergyBtn').addEventListener('click', async () => {
+      const res = await fetch('/api/reset', { method: 'POST' });
+      if (res.ok) pollTelemetry();
+    });
+
+    function ensureCoreCells(count) {
+      const grid = document.getElementById('coresGrid');
+      if (grid.children.length === count) return;
+      grid.innerHTML = '';
+      for (let i = 0; i < count; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'core-cell';
+        cell.title = `Core ${i}`;
+        cell.innerHTML = `
+          <div class="core-bar-wrap"><div class="core-bar-fill" id="coreFill${i}" style="height: 0%"></div></div>
+          <div class="core-lbl">${i}</div>
+        `;
+        grid.appendChild(cell);
+      }
+    }
+
+    // Interactive Canvas Chart Drawer
+    function setupChart(canvasId, tooltipId, seriesConfig, fixedMaxY = null) {
+      const canvas = document.getElementById(canvasId);
+      const tooltip = document.getElementById(tooltipId);
+      let hoverIdx = null;
+      let currentData = [];
+
+      canvas.addEventListener('mousemove', (e) => {
+        if (!currentData.length) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const padL = 44, padR = 12;
+        const plotW = Math.max(1, rect.width - padL - padR);
+        const ratio = Math.max(0, Math.min(1, (x - padL) / plotW));
+        hoverIdx = Math.round(ratio * (currentData.length - 1));
+        draw(currentData);
+
+        const pt = currentData[hoverIdx];
+        if (pt) {
+          const tStr = new Date(pt.ts * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+          const lines = seriesConfig.map((s) => `${s.label}: <strong>${fmt(pt[s.key], s.digits ?? 1)}${s.unit}</strong>`);
+          tooltip.innerHTML = `<div style="color:var(--muted);margin-bottom:2px;">${tStr}</div>` + lines.join('<br>');
+          tooltip.style.display = 'block';
+          const tx = Math.min(rect.width - 150, Math.max(10, x + 12));
+          tooltip.style.left = `${tx}px`;
+          tooltip.style.top = '10px';
+        }
+      });
+
+      canvas.addEventListener('mouseleave', () => {
+        hoverIdx = null;
+        tooltip.style.display = 'none';
+        draw(currentData);
+      });
+
+      function draw(data) {
+        currentData = data || [];
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        const W = rect.width;
+        const H = rect.height;
+        const padL = 44, padR = 12, padT = 12, padB = 24;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+
+        ctx.clearRect(0, 0, W, H);
+
+        let maxY = fixedMaxY;
+        if (maxY === null) {
+          let peak = 20;
+          for (const pt of currentData) {
+            for (const s of seriesConfig) {
+              const v = Number(pt[s.key] || 0);
+              if (v > peak) peak = v;
+            }
+          }
+          maxY = Math.ceil((peak * 1.18) / 10) * 10;
+        }
+
+        // Grid lines
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.font = '11px ui-monospace, SFMono-Regular, monospace';
+        ctx.fillStyle = '#8b9bb4';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+
+        const ticks = 4;
+        for (let i = 0; i <= ticks; i++) {
+          const yVal = (maxY / ticks) * i;
+          const y = padT + plotH - (plotH * i) / ticks;
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(W - padR, y);
+          ctx.stroke();
+          ctx.fillText(`${Math.round(yVal)}`, padL - 6, y);
+        }
+
+        if (currentData.length < 2) {
+          ctx.fillStyle = '#8b9bb4';
+          ctx.textAlign = 'center';
+          ctx.fillText('正在累积历史采样点...', W / 2, H / 2);
+          return;
+        }
+
+        // X time labels
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const firstT = new Date(currentData[0].ts * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+        const midT = new Date(currentData[Math.floor(currentData.length / 2)].ts * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+        const lastT = new Date(currentData[currentData.length - 1].ts * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+        ctx.fillText(firstT, padL + 22, H - padB + 6);
+        ctx.fillText(midT, padL + plotW / 2, H - padB + 6);
+        ctx.fillText(lastT, W - padR - 22, H - padB + 6);
+
+        const xAt = (idx) => padL + (idx / (currentData.length - 1)) * plotW;
+        const yAt = (val) => padT + plotH - (Math.min(maxY, Math.max(0, val)) / maxY) * plotH;
+
+        for (const s of seriesConfig) {
+          ctx.save();
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = s.width || 2;
+          if (s.dash) ctx.setLineDash(s.dash);
+          ctx.beginPath();
+          currentData.forEach((pt, idx) => {
+            const x = xAt(idx);
+            const y = yAt(Number(pt[s.key] || 0));
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (hoverIdx !== null && currentData[hoverIdx]) {
+          const hx = xAt(hoverIdx);
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(hx, padT);
+          ctx.lineTo(hx, padT + plotH);
+          ctx.stroke();
+        }
+      }
+
+      return { draw };
+    }
+
+    const powerChart = setupChart('powerChart', 'powerTooltip', [
+      { key: 'system_w', label: '整机估算', color: '#f59e0b', unit: ' W', dash: [5, 4], width: 1.8 },
+      { key: 'measured_w', label: 'CPU+GPU实测', color: '#22d3ee', unit: ' W', width: 2.2 },
+      { key: 'gpu_w', label: 'GPU', color: '#10b981', unit: ' W', width: 1.8 },
+      { key: 'cpu_w', label: 'CPU', color: '#a855f7', unit: ' W', width: 1.8 },
+    ]);
+
+    const utilChart = setupChart('utilChart', 'utilTooltip', [
+      { key: 'cpu_pct', label: 'CPU', color: '#a855f7', unit: '%' },
+      { key: 'mem_pct', label: '内存', color: '#38bdf8', unit: '%' },
+      { key: 'gpu_pct', label: 'GPU核心', color: '#10b981', unit: '%' },
+      { key: 'vram_pct', label: '显存', color: '#fbbf24', unit: '%' },
+    ], 100);
+
+    function renderTelemetry(data) {
+      const { status, settings, latest, power_summary: pwr, energy, history } = data;
+
+      const dot = document.getElementById('statusDot');
+      const errBanner = document.getElementById('errorBanner');
+      if (status.connected) {
+        dot.className = 'status-dot online';
+      } else {
+        dot.className = 'status-dot offline';
+      }
+
+      if (status.error) {
+        errBanner.style.display = 'block';
+        errBanner.textContent = `连接提示: ${status.error}`;
+      } else {
+        errBanner.style.display = 'none';
+      }
+
+      if (!settingsDirty && settings) {
+        baseInput.value = settings.base_power_w;
+        priceInput.value = settings.kwh_price;
+      }
+
+      if (!latest) return;
+
+      const hostName = latest.hostname || status.host_alias;
+      document.getElementById('hostTitle').textContent = `${hostName} 硬件与能耗监控看板`;
+      const intervalStr = status.sample_interval_ms ? ` · 采样周期 ${status.sample_interval_ms} ms` : '';
+      document.getElementById('hostMeta').textContent =
+        `SSH: ${status.user}@${status.target_ip} (${status.host_alias}) · 开机 ${fmtDuration(latest.uptime_s)}${intervalStr}`;
+
+      // 1. Power Summary
+      if (pwr) {
+        document.getElementById('measuredPower').textContent = fmt(pwr.measured_w, 1);
+        document.getElementById('systemPower').textContent = fmt(pwr.system_w, 1);
+        document.getElementById('measuredBreakdown').textContent = `CPU ${fmt(pwr.cpu_pkg_w, 1)} W + GPU ${fmt(pwr.gpu_w, 1)} W`;
+        document.getElementById('systemBreakdown').textContent = `实测 ${fmt(pwr.measured_w, 1)} W + 基础 ${fmt(pwr.base_w, 0)} W`;
+
+        document.getElementById('cpuPkgW').textContent = `${fmt(pwr.cpu_pkg_w, 1)} W`;
+        document.getElementById('cpuPp0W').textContent = fmt(pwr.cpu_pp0_w, 1);
+        document.getElementById('gpuPowerW').textContent = `${fmt(pwr.gpu_w, 1)} W`;
+        document.getElementById('gpuLimitW').textContent = fmt(pwr.gpu_limit_w, 0);
+        document.getElementById('basePowerW').textContent = `${fmt(pwr.base_w, 0)} W`;
+
+        const totalForBar = Math.max(0.01, pwr.system_w);
+        setWidth('powerSegCpu', (pwr.cpu_pkg_w / totalForBar) * 100);
+        setWidth('powerSegGpu', (pwr.gpu_w / totalForBar) * 100);
+        setWidth('powerSegBase', (pwr.base_w / totalForBar) * 100);
+
+        document.getElementById('peakMeasuredW').textContent = `${fmt(pwr.peak_measured_w, 1)} W`;
+        document.getElementById('peakSystemW').textContent = `${fmt(pwr.peak_system_w, 1)} W`;
+        document.getElementById('avgMeasuredW').textContent = `${fmt(pwr.avg_measured_w, 1)} W`;
+        document.getElementById('avgSystemW').textContent = `${fmt(pwr.avg_system_w, 1)} W`;
+      }
+
+      // 2. Cumulative Energy
+      if (energy) {
+        document.getElementById('sessionDurationPill').textContent = `监控时长 ${fmtDuration(energy.active_seconds)}`;
+        document.getElementById('sessionSystemKwh').textContent = fmt(energy.system_kwh, 4);
+        document.getElementById('sessionSystemWh').textContent = `${fmt(energy.system_wh, 2)} Wh`;
+        document.getElementById('sessionCost').textContent = `¥${fmt(energy.estimated_cost_cny, 4)}`;
+
+        document.getElementById('sessionMeasuredWh').textContent = fmt(energy.measured_wh, 2);
+        document.getElementById('sessionMeasuredKwh').textContent = `${fmt(energy.measured_kwh, 5)} kWh · 约 ¥${fmt(energy.measured_cost_cny, 4)}`;
+
+        document.getElementById('energyCpuWh').textContent = `${fmt(energy.cpu_wh, 2)} Wh`;
+        document.getElementById('energyGpuWh').textContent = `${fmt(energy.gpu_wh, 2)} Wh`;
+        document.getElementById('energyBaseWh').textContent = `${fmt(energy.base_wh, 2)} Wh`;
+
+        const totalWh = Math.max(0.0001, energy.system_wh);
+        setWidth('energySegCpu', (energy.cpu_wh / totalWh) * 100);
+        setWidth('energySegGpu', (energy.gpu_wh / totalWh) * 100);
+        setWidth('energySegBase', (energy.base_wh / totalWh) * 100);
+
+        document.getElementById('bootCpuWh').textContent = `${fmt(energy.boot_cpu_wh, 1)} Wh`;
+        document.getElementById('bootCpuKwh').textContent = `${fmt(energy.boot_cpu_kwh, 4)} kWh`;
+        document.getElementById('dailyEstKwh').textContent = `${fmt(energy.daily_kwh_est, 2)} 度/天`;
+        document.getElementById('dailyEstCost').textContent = `¥${fmt(energy.daily_cost_est_cny, 2)}/天`;
+      }
+
+      // 3. CPU
+      const cpu = latest.cpu || {};
+      document.getElementById('cpuName').textContent = cpu.name || 'Unknown CPU';
+      document.getElementById('cpuPct').textContent = fmt(cpu.util_pct, 1);
+      document.getElementById('cpuFreqPill').textContent = `${cpu.freq_mhz || '--'} MHz`;
+      document.getElementById('cpuTemp').textContent = cpu.temp_c !== null ? `${fmt(cpu.temp_c, 1)} °C` : '-- °C';
+      document.getElementById('cpuCardW').textContent = pwr ? `${fmt(pwr.cpu_pkg_w, 1)} W` : '-- W';
+      setWidth('cpuBar', cpu.util_pct);
+
+      const cores = cpu.cores || [];
+      if (cores.length) {
+        ensureCoreCells(cores.length);
+        cores.forEach((val, idx) => {
+          const fill = document.getElementById(`coreFill${idx}`);
+          if (fill) {
+            fill.style.height = `${Math.max(4, Math.min(100, val))}%`;
+            fill.style.backgroundColor = val > 80 ? '#f43f5e' : (val > 45 ? '#f59e0b' : '#a855f7');
+          }
+        });
+      }
+
+      // 4. Memory
+      const mem = latest.mem || {};
+      const usedGb = (mem.used_mb || 0) / 1024;
+      const totalGb = (mem.total_mb || 0) / 1024;
+      const freeGb = (mem.free_mb || 0) / 1024;
+      document.getElementById('memPct').textContent = fmt(mem.percent, 1);
+      document.getElementById('memCapPill').textContent = `${fmt(totalGb, 1)} GB`;
+      document.getElementById('memUsedGb').textContent = `${fmt(usedGb, 2)} GB`;
+      document.getElementById('memFreeGb').textContent = `${fmt(freeGb, 2)} GB`;
+      document.getElementById('memUsedMb').textContent = `${Math.round(mem.used_mb || 0)} MB`;
+      document.getElementById('memTotalMb').textContent = `${Math.round(mem.total_mb || 0)} MB`;
+      document.getElementById('memFreeMb').textContent = `${Math.round(mem.free_mb || 0)} MB`;
+      document.getElementById('uptimeVal').textContent = fmtDuration(latest.uptime_s);
+      setWidth('memBar', mem.percent);
+
+      // 5. GPU
+      const gpu = latest.gpu || {};
+      document.getElementById('gpuName').textContent = gpu.name || 'No GPU';
+      document.getElementById('gpuPstatePill').textContent = gpu.pstate || '--';
+      document.getElementById('gpuUtil').textContent = fmt(gpu.util_gpu, 0);
+      document.getElementById('gpuCorePctLbl').textContent = `${fmt(gpu.util_gpu, 0)}%`;
+      document.getElementById('gpuTemp').textContent = gpu.temp_c !== null ? `${fmt(gpu.temp_c, 0)} °C` : '--';
+      document.getElementById('gpuFan').textContent = gpu.fan_pct !== null ? `${fmt(gpu.fan_pct, 0)}%` : '--%';
+      document.getElementById('gpuCardW').textContent = `${fmt(gpu.power_w, 1)} W`;
+      document.getElementById('gpuCardLimitW').textContent = fmt(gpu.power_limit_w, 0);
+      setWidth('gpuBar', gpu.util_gpu);
+
+      document.getElementById('vramLbl').textContent =
+        `${Math.round(gpu.mem_used_mb || 0)} / ${Math.round(gpu.mem_total_mb || 0)} MiB (${fmt(gpu.mem_pct, 1)}%)`;
+      setWidth('vramBar', gpu.mem_pct);
+      document.getElementById('gpuGfxClk').textContent = `${Math.round(gpu.clock_gfx_mhz || 0)} MHz`;
+      document.getElementById('gpuMemClk').textContent = `${Math.round(gpu.clock_mem_mhz || 0)} MHz`;
+
+      // 6. Charts
+      powerChart.draw(history);
+      utilChart.draw(history);
+
+      // 7. Processes
+      const topProcs = latest.top_procs || [];
+      const topBody = document.getElementById('topProcsBody');
+      if (topProcs.length) {
+        topBody.innerHTML = topProcs.map((p) => `
+          <tr>
+            <td class="name-col" title="${p.name}">${p.name}</td>
+            <td class="num">${p.pid}</td>
+            <td class="num">${p.cpu_pct !== null && p.cpu_pct !== undefined ? fmt(p.cpu_pct, 1) + '%' : '--'}</td>
+            <td class="num">${fmt(p.mem_mb, 1)}</td>
+            <td class="num">${fmt(p.cpu_s, 1)}</td>
+          </tr>
+        `).join('');
+      } else {
+        topBody.innerHTML = '<tr><td colspan="5" style="color:var(--muted);text-align:center;">暂无数据</td></tr>';
+      }
+
+      const gpuProcs = latest.gpu_procs || [];
+      document.getElementById('gpuProcCountPill').textContent = `${gpuProcs.length} 个`;
+      const gpuBody = document.getElementById('gpuProcsBody');
+      if (gpuProcs.length) {
+        gpuBody.innerHTML = gpuProcs.slice(0, 10).map((p) => `
+          <tr>
+            <td class="name-col" title="${p.name}">${p.name}</td>
+            <td class="num">${p.pid}</td>
+            <td class="num">${p.gpu_mem_mb !== null && p.gpu_mem_mb !== undefined ? fmt(p.gpu_mem_mb, 0) + ' MiB' : 'WDDM共享'}</td>
+          </tr>
+        `).join('');
+      } else {
+        gpuBody.innerHTML = '<tr><td colspan="3" style="color:var(--muted);text-align:center;">暂无活跃 GPU 计算进程</td></tr>';
+      }
+    }
+
+    async function pollTelemetry() {
+      try {
+        const res = await fetch('/api/telemetry', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderTelemetry(data);
+      } catch (err) {
+        document.getElementById('statusDot').className = 'status-dot offline';
+        const banner = document.getElementById('errorBanner');
+        banner.style.display = 'block';
+        banner.textContent = `本地看板服务请求失败: ${err.message}`;
+      }
+    }
+
+    window.addEventListener('resize', () => pollTelemetry());
+    pollTelemetry();
+    setInterval(pollTelemetry, 1500);
+  </script>
+</body>
+</html>
